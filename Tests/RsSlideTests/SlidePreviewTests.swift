@@ -40,16 +40,16 @@ struct SlidePreviewTests {
         }
 
         print("Previewing \(fn)")
-        let sp = evalMakeSlidePreview(fromTrait: trait)
+        let sp = try evalMakeSlidePreview(fromTrait: trait)
         print("dataSize \(sp.dataSize)")
         evalSlidePreviewMacroImage(sp)
     }
 
-    func evalMakeSlidePreview(fromTrait trait: SlideKind) -> SlidePreview {
+    func evalMakeSlidePreview(fromTrait trait: SlideKind) throws -> SlidePreview {
         guard case .slide(let builder) = trait else { fatalError() }
 
         let st = Date()
-        let sp = builder.makePreview()
+        let sp = try #require(builder.makePreview())
         let et = Date()
         print("Open consumed \(et.timeIntervalSince(st) * 1000) ms")
         return sp

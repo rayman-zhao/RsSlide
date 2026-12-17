@@ -31,7 +31,7 @@
         outWidth.pointee = 0
         outHeight.pointee = 0
         guard let factory = slideFactory(path) else { return eFail }
-        let preview = factory.makePreview()
+        guard let preview = factory.makePreview() else { return eFail }
 
         func publish(_ buffer: UnsafeMutableRawPointer?, _ width: Int, _ height: Int) -> HRESULT {
             outBitmap.pointee = buffer?.assumingMemoryBound(to: UInt8.self)

@@ -145,7 +145,6 @@ struct ExportTests {
         }
         #expect(cnt == total)
 
-        let sp2 = builder2.makePreview()
-        #expect(sp2.fetchMacroJPEGImage() != nil)
+        #expect(builder2.makePreview()?.fetchMacroJPEGImage() != nil)
     }
 }

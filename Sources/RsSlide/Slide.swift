@@ -142,17 +142,17 @@ public protocol Slide {
     /// Cached pixel data of the base (smallest) layer, generated once per provider.
     ///
     /// - Important: This is an implementation detail used internally by
-    ///   `fetchVirtualTileImage`, `fetchThumbnailJPEGImage`, and `saveAsSVS`.
-    ///   Do not access directly; treat it as if it were `internal`.
+    ///   `fetchVirtualTileImage` and `fetchThumbnailPixelData`. Do not access
+    ///   directly; treat it as if it were `internal`.
     var topLayerPixelData: [LayerPixelData?] { get }
 
     func fetchLabelJPEGImage() -> [UInt8]?
     func fetchMacroJPEGImage() -> [UInt8]?
     func fetchTileRawImage(for coord: TileCoordinate) -> [UInt8]?
 
-    // The async face: export reads pixels through it and fails on the first
-    // tile it cannot get. A nil result means the tile/image is unavailable,
-    // a thrown error means the request itself failed.
+    // The async face: network-backed sources fetch through it, file-backed ones
+    // forward to the synchronous members. A nil result means the tile/image is
+    // unavailable; pixel readers leave such a tile as background.
     func fetchLabelJPEGImageAsync() async -> [UInt8]?
     func fetchMacroJPEGImageAsync() async -> [UInt8]?
     func fetchTileRawImageAsync(for coord: TileCoordinate) async -> [UInt8]?

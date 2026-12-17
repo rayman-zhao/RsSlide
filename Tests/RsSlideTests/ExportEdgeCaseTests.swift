@@ -66,7 +66,7 @@ private final class StubSlide: Slide {
 }
 
 /// Export tolerates what the source cannot deliver: a missing tile comes out
-/// black, and the label / macro images may be absent.
+/// in the background color, and the label / macro images may be absent.
 @Suite
 struct ExportEdgeCaseTests {
     private static let directory = FileManager.default.temporaryDirectory.appending(

@@ -2,23 +2,26 @@ import Foundation
 import RsFoundation
 
 public struct SlideFactory {
-    public let makePreview: () -> SlidePreview
+    public let makePreview: () -> SlidePreview?
     public let makeSlide: () -> Slide?
-    /// 远程来源只支持这一条构造路径 (同步的 makeSlide 返回 nil); 文件来源默认转调 makeSlide。
-    // public let makePreviewAsync: () async -> SlidePreview?
+
+    /// 远程来源只支持这两条异步构造路径 (同步的 makePreview / makeSlide 返回 nil);
+    /// 文件来源默认转调同步的那两条。
+    public let makePreviewAsync: () async -> SlidePreview?
     public let makeSlideAsync: () async -> Slide?
 
-    init(preview: @escaping () -> SlidePreview, slide: @escaping () -> Slide?) {
+    init(preview: @escaping () -> SlidePreview?, slide: @escaping () -> Slide?) {
         self.makePreview = preview
         self.makeSlide = slide
-        // self.makePreviewAsync = { preview()}
+        self.makePreviewAsync = { preview() }
         self.makeSlideAsync = { slide() }
     }
 
     #if MORE_PROVIDERS_AVAILABLE
         public init(slideId: UUID, token: CloudToken) {
-            self.makePreview = { CloudPreview(slideId: slideId, token: token) }
+            self.makePreview = { nil }
             self.makeSlide = { nil }
+            self.makePreviewAsync = { await CloudPreview(slideId: slideId, token: token) }
             self.makeSlideAsync = { await Cloud(slideId: slideId, token: token) }
         }
     #endif
