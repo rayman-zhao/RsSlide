@@ -24,17 +24,11 @@ extension Slide {
     /// fluorescent ones carry one gray plane per channel.
     public func fetchThumbnailPixelData(maxSize: Int = 512, channel: Int = 0) -> LayerPixelData? {
         guard 0..<channelTrait.count ~= channel else { return nil }
-
-        // Find the most suitable layer for thumbnail generation.
-        var layer = layerImageSize.count - 1
-        while layer > 0 && layerImageSize[layer].w < maxSize && layerImageSize[layer].h < maxSize {
-            layer -= 1
-        }
-
-        guard layer >= 0 else { return nil }
+        guard let layer = thumbnailLayer(maxSize: maxSize) else { return nil }
         guard
             let pxdata = (layer == layerImageSize.count - 1)
-                ? topLayerPixelData[channel] : fetchPixelData(at: layer, channel: channel)
+                ? topLayerPixelData[channel]
+                : fetchPixelData(at: layer, channel: channel)
         else { return nil }
         return pxdata
     }
@@ -43,6 +37,41 @@ extension Slide {
         guard let pxdata = fetchThumbnailPixelData(maxSize: maxSize, channel: channel) else {
             return nil
         }
+        return thumbnailJPEG(from: pxdata, maxSize: maxSize)
+    }
+
+    func fetchThumbnailPixelDataAsync(maxSize: Int = 512, channel: Int = 0) async -> LayerPixelData?
+    {
+        guard 0..<channelTrait.count ~= channel else { return nil }
+        guard let layer = thumbnailLayer(maxSize: maxSize) else { return nil }
+        guard
+            let pxdata = (layer == layerImageSize.count - 1)
+                ? topLayerPixelData[channel]
+                : await fetchPixelDataAsync(at: layer, channel: channel)
+        else { return nil }
+        return pxdata
+    }
+
+    /// Reads through the async face, for export; the synchronous variant
+    /// serves thumbnail rendering.
+    func fetchThumbnailJPEGImageAsync(maxSize: Int = 512, channel: Int = 0) async -> [UInt8]? {
+        guard let pxdata = await fetchThumbnailPixelDataAsync(maxSize: maxSize, channel: channel)
+        else {
+            return nil
+        }
+        return thumbnailJPEG(from: pxdata, maxSize: maxSize)
+    }
+
+    /// The most suitable layer for thumbnail generation.
+    private func thumbnailLayer(maxSize: Int) -> Int? {
+        var layer = layerImageSize.count - 1
+        while layer > 0 && layerImageSize[layer].w < maxSize && layerImageSize[layer].h < maxSize {
+            layer -= 1
+        }
+        return layer >= 0 ? layer : nil
+    }
+
+    private func thumbnailJPEG(from pxdata: LayerPixelData, maxSize: Int) -> [UInt8]? {
         // JPEG consumers rely on the exact legacy box: both dimensions ≤ maxSize.
         let (fitWidth, fitHeight) = fittingSize(
             width: pxdata.width, height: pxdata.height, maxSize: maxSize)

@@ -10,10 +10,10 @@ public enum SlideExportError: Error {
 }
 
 extension Slide {
-    public func convert(to url: URL) throws {
+    public func convert(to url: URL) async throws {
         let fn = url.lastPathComponent.lowercased()
         if fn.hasSuffix(".svs") {
-            try convert(toSVS: url)
+            try await convert(toSVS: url)
         } else if fn.hasSuffix(".ome.tif") || fn.hasSuffix(".ome.tiff") {
             // try convert(toOMETIFF: url)
             fatalError()
@@ -22,15 +22,15 @@ extension Slide {
         }
     }
 
-    public func crop(rect: CGRect? = nil, to url: URL) throws {
+    public func crop(rect: CGRect? = nil, to url: URL) async throws {
         let maxRect = CGRect(x: 0, y: 0, width: layerImageSize[0].w, height: layerImageSize[0].h)
         let rect = (rect ?? maxRect).intersection(maxRect)
         let fn = url.lastPathComponent.lowercased()
 
         if fn.hasSuffix(".jpg") || fn.hasSuffix(".jpeg") {
-            try crop(rect: rect, toJPEG: url)
+            try await crop(rect: rect, toJPEG: url)
         } else if fn.hasSuffix(".tif") || fn.hasSuffix(".tiff") {
-            try crop(rect: rect, toTIFF: url)
+            try await crop(rect: rect, toTIFF: url)
         } else {
             throw SlideExportError.unsupportedExportFormat(url: url)
         }

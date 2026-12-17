@@ -3,7 +3,7 @@ import LibTIFF
 import RsFoundation
 
 extension Slide {
-    func crop(rect: CGRect, toTIFF url: URL) throws {
+    func crop(rect: CGRect, toTIFF url: URL) async throws {
         guard rect.width * rect.height * CGFloat(tileTrait.pixelBytes) < CGFloat(UInt32.max) else {
             throw SlideExportError.imageTooLarge(
                 width: Int(rect.width), height: Int(rect.height))
@@ -27,8 +27,10 @@ extension Slide {
         _ = TIFFSetField(tiff, TIFFTAG_PLANARCONFIG, UInt16(PLANARCONFIG_CONTIG))
         _ = TIFFSetField(tiff, TIFFTAG_ROWSPERSTRIP, UInt32(stripHeight))
         _ = TIFFSetField(tiff, TIFFTAG_RESOLUTIONUNIT, UInt16(RESUNIT_INCH))
-        _ = TIFFSetField(tiff, TIFFTAG_XRESOLUTION, Float(1.0 / scanScale * 1000 * 25.4))
-        _ = TIFFSetField(tiff, TIFFTAG_YRESOLUTION, Float(1.0 / scanScale * 1000 * 25.4))
+        // 标定为 0 (未知) 的切片按 1 µm/像素写入
+        let mpp = scanScale == 0 ? 1 : scanScale
+        _ = TIFFSetField(tiff, TIFFTAG_XRESOLUTION, Float(1.0 / mpp * 1000 * 25.4))
+        _ = TIFFSetField(tiff, TIFFTAG_YRESOLUTION, Float(1.0 / mpp * 1000 * 25.4))
 
         switch tileTrait.pixelFormat {
         case .rgb:
@@ -59,7 +61,7 @@ extension Slide {
         for row in rowMin...rowMax {
             let tileFrom = TileCoordinate(layer: 0, row: row, col: colMin)
             let tileTo = TileCoordinate(layer: 0, row: row, col: colMax)
-            guard let pxdata = fetchPixelData(from: tileFrom, to: tileTo) else {
+            guard let pxdata = await fetchPixelDataAsync(from: tileFrom, to: tileTo) else {
                 throw SlideExportError.insufficientMemoryForPixelData
             }
 

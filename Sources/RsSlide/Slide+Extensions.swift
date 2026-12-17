@@ -127,14 +127,65 @@ extension Slide {
     func fetchPixelData(at layer: Int, channel: Int = 0) -> LayerPixelData? {
         guard 0..<layerImageSize.count ~= layer else { return nil }
 
-        let from = TileCoordinate(layer: layer, row: 0, col: 0, channel: channel)
-        let to = TileCoordinate(
-            layer: layer, row: layerTileSize[layer].r - 1, col: layerTileSize[layer].c - 1,
-            channel: channel)
-        return fetchPixelData(from: from, to: to)
+        let range = layerRange(layer, channel: channel)
+        return fetchPixelData(from: range.from, to: range.to)
+    }
+
+    func fetchPixelDataAsync(at layer: Int, channel: Int = 0) async -> LayerPixelData? {
+        guard 0..<layerImageSize.count ~= layer else { return nil }
+
+        let range = layerRange(layer, channel: channel)
+        return await fetchPixelDataAsync(from: range.from, to: range.to)
     }
 
     func fetchPixelData(from: TileCoordinate, to: TileCoordinate) -> LayerPixelData? {
+        guard var buffer = allocatePixels(from: from, to: to) else { return nil }
+
+        for row in from.row...to.row {
+            for col in from.col...to.col {
+                let coord = TileCoordinate(
+                    layer: from.layer, row: row, col: col, tier: from.tier, channel: from.channel)
+                guard let img = fetchTileRawImage(for: coord) else { continue }
+                decodeTile(img, into: &buffer, at: coord, origin: from)
+            }
+        }
+
+        return LayerPixelData(
+            pixels: buffer.pixels, layer: buffer.layer, width: buffer.width, pitch: buffer.pitch,
+            height: buffer.height)
+    }
+
+    func fetchPixelDataAsync(from: TileCoordinate, to: TileCoordinate) async -> LayerPixelData? {
+        guard var buffer = allocatePixels(from: from, to: to) else { return nil }
+
+        for row in from.row...to.row {
+            for col in from.col...to.col {
+                let coord = TileCoordinate(
+                    layer: from.layer, row: row, col: col, tier: from.tier, channel: from.channel)
+                guard let img = await fetchTileRawImageAsync(for: coord) else { continue }
+                decodeTile(img, into: &buffer, at: coord, origin: from)
+            }
+        }
+
+        return LayerPixelData(
+            pixels: buffer.pixels, layer: buffer.layer, width: buffer.width, pitch: buffer.pitch,
+            height: buffer.height)
+    }
+
+    private func layerRange(_ layer: Int, channel: Int) -> (
+        from: TileCoordinate, to: TileCoordinate
+    ) {
+        (
+            TileCoordinate(layer: layer, row: 0, col: 0, channel: channel),
+            TileCoordinate(
+                layer: layer, row: layerTileSize[layer].r - 1, col: layerTileSize[layer].c - 1,
+                channel: channel)
+        )
+    }
+
+    /// Pixel buffer of a tile block with the trimmed dimensions; nil when the
+    /// coordinates are invalid or the tile format is unsupported.
+    private func allocatePixels(from: TileCoordinate, to: TileCoordinate) -> LayerPixelData? {
         guard
             tileTrait.sampleBits == 8
                 && (tileTrait.compression == .jpeg || tileTrait.compression == .png)
@@ -153,7 +204,6 @@ extension Slide {
         let pixelPitch = (to.col - from.col + 1) * tileTrait.pitchBytes
         let pixelHeight = (to.row - from.row + 1) * tileHeight
 
-        var pixels = [UInt8](repeating: 0, count: pixelPitch * pixelHeight)
         var trimWidth = 0
         var trimHeight = 0
         if to.row == layerTileSize[to.layer].r - 1 {
@@ -162,34 +212,35 @@ extension Slide {
         if to.col == layerTileSize[to.layer].c - 1 {
             trimWidth = (to.col + 1) * tileWidth - layerImageSize[pixelLayer].w
         }
-        let width = pixelWidth - trimWidth
-        let pitch = pixelPitch
-        let height = pixelHeight - trimHeight
 
-        let tj = tj3Init(TJINIT_DECOMPRESS.rawValue)
-        defer { tj3Destroy(tj) }
-
-        for row in from.row...to.row {
-            for col in from.col...to.col {
-                let coord = TileCoordinate(
-                    layer: pixelLayer, row: row, col: col, tier: from.tier, channel: from.channel)
-                guard let img = fetchTileRawImage(for: coord) else { continue }
-
-                let offset =
-                    (row - from.row) * tileHeight * pixelPitch
-                    + (col - from.col) * tileTrait.pitchBytes
-
-                if tileTrait.compression == .png {
-                    _ = pngDecompress(img, &pixels[offset], tileTrait.pngPF, pixelPitch)
-                } else {
-                    _ = tj3Decompress8(
-                        tj, img, img.count, &pixels[offset], Int32(pixelPitch),
-                        tileTrait.tjPF.rawValue)
-                }
-            }
-        }
+        // 缺瓦片的区域按背景色的明暗填成纯黑或纯白
+        let background = tileTrait.backgroundColorRGB
+        let (r, g, b) = (background >> 16 & 0xFF, background >> 8 & 0xFF, background & 0xFF)
+        let fill: UInt8 = r * 299 + g * 587 + b * 114 >= 128_000 ? 0xFF : 0x00
 
         return LayerPixelData(
-            pixels: pixels, layer: pixelLayer, width: width, pitch: pitch, height: height)
+            pixels: [UInt8](repeating: fill, count: pixelPitch * pixelHeight),
+            layer: pixelLayer,
+            width: pixelWidth - trimWidth,
+            pitch: pixelPitch,
+            height: pixelHeight - trimHeight)
+    }
+
+    private func decodeTile(
+        _ img: [UInt8], into buffer: inout LayerPixelData, at coord: TileCoordinate,
+        origin: TileCoordinate
+    ) {
+        let offset =
+            (coord.row - origin.row) * tileTrait.size.h * buffer.pitch
+            + (coord.col - origin.col) * tileTrait.pitchBytes
+        if tileTrait.compression == .png {
+            _ = pngDecompress(img, &buffer.pixels[offset], tileTrait.pngPF, buffer.pitch)
+        } else {
+            let tj = tj3Init(TJINIT_DECOMPRESS.rawValue)
+            defer { tj3Destroy(tj) }
+            _ = tj3Decompress8(
+                tj, img, img.count, &buffer.pixels[offset], Int32(buffer.pitch),
+                tileTrait.tjPF.rawValue)
+        }
     }
 }

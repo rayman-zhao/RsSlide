@@ -111,7 +111,7 @@ public struct TileTrait: CustomStringConvertible {
 /// width × bytes/pixel (rightmost column pad) and `pixels` may likewise
 /// include bottom-row padding.
 public struct LayerPixelData {
-    public let pixels: [UInt8]
+    public var pixels: [UInt8]  // var for mutable access of decompression.
     public let layer: Int
     public let width: Int
     public let pitch: Int
@@ -149,6 +149,13 @@ public protocol Slide {
     func fetchLabelJPEGImage() -> [UInt8]?
     func fetchMacroJPEGImage() -> [UInt8]?
     func fetchTileRawImage(for coord: TileCoordinate) -> [UInt8]?
+
+    // The async face: export reads pixels through it and fails on the first
+    // tile it cannot get. A nil result means the tile/image is unavailable,
+    // a thrown error means the request itself failed.
+    func fetchLabelJPEGImageAsync() async -> [UInt8]?
+    func fetchMacroJPEGImageAsync() async -> [UInt8]?
+    func fetchTileRawImageAsync(for coord: TileCoordinate) async -> [UInt8]?
 }
 
 extension Slide {
@@ -160,5 +167,19 @@ extension Slide {
         } else {
             return 2
         }
+    }
+
+    /// Default async face: forwards to the synchronous members, so file-backed
+    /// providers need no async code. Network-backed sources override these.
+    public func fetchLabelJPEGImageAsync() async -> [UInt8]? {
+        fetchLabelJPEGImage()
+    }
+
+    public func fetchMacroJPEGImageAsync() async -> [UInt8]? {
+        fetchMacroJPEGImage()
+    }
+
+    public func fetchTileRawImageAsync(for coord: TileCoordinate) async -> [UInt8]? {
+        fetchTileRawImage(for: coord)
     }
 }

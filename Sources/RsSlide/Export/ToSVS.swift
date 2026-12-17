@@ -4,7 +4,7 @@ import LibTIFF
 import RsFoundation
 
 extension Slide {
-    func convert(toSVS url: URL) throws {
+    func convert(toSVS url: URL) async throws {
         #if os(Windows)
             let tiff = TIFFOpenW(url.filePath.wideString, "w")
         #else
@@ -17,7 +17,9 @@ extension Slide {
 
         let tileWidth = UInt32(tileTrait.size.w)
         let tileHeight = UInt32(tileTrait.size.h)
-        let res = Float(1.0 / scanScale * 1000 * 10)
+        // 标定为 0 (未知) 的切片按 1 µm/像素写入
+        let mpp = scanScale == 0 ? 1 : scanScale
+        let res = Float(1.0 / mpp * 1000 * 10)
 
         for layer in layerImageSize.enumerated() {
             let index = layer.offset
@@ -32,7 +34,7 @@ extension Slide {
             if index == 0 {
                 let desc = """
                     Aperio
-                    \(width)x\(height)[0, 0 \(width)x\(height)](\(tileWidth)x\(tileHeight)) JPEG / RGB Q = 75 | AppMag = \(String(format: "%g", scanObjective)) | MPP = \(scanScale)
+                    \(width)x\(height)[0, 0 \(width)x\(height)](\(tileWidth)x\(tileHeight)) JPEG / RGB Q = 75 | AppMag = \(String(format: "%g", scanObjective)) | MPP = \(mpp)
                     """
                 desc.withCString { ptr in
                     _ = TIFFSetField(tiff, TIFFTAG_IMAGEDESCRIPTION, ptr)
@@ -58,7 +60,9 @@ extension Slide {
             for row in 0..<rows {
                 for col in 0..<cols {
                     let coord = TileCoordinate(layer: index, row: row, col: col)
-                    guard var tileRawImage = fetchTileRawImage(for: coord) else { continue }
+                    guard var tileRawImage = await fetchTileRawImageAsync(for: coord) else {
+                        continue
+                    }
 
                     if firstTile {
                         firstTile = false
@@ -72,6 +76,8 @@ extension Slide {
                         }
                     }
 
+                    // TODO: 不满一块的瓦片(边缘、放不满一块的低层)是按实际尺寸裁边的, 有的切片还是 PNG;
+                    // 写进 SVS 前须补齐为整块并统一成 JPEG
                     let tileId = TIFFComputeTile(
                         tiff, UInt32(col) * tileWidth, UInt32(row) * tileHeight, 0, 0)
                     _ = tileRawImage.withUnsafeMutableBytes { ptr in
@@ -83,28 +89,36 @@ extension Slide {
                 throw SlideExportError.failedToWriteFile(url: url)
             }
 
-            if index == 0 {
-                guard writeImageDirectory(tiff, jpeg: fetchThumbnailJPEGImage()) == 1 else {
+            if index == 0, let thumbnail = await fetchThumbnailJPEGImageAsync() {
+                guard writeImageDirectory(tiff, jpeg: thumbnail) == 1 else {
                     throw SlideExportError.failedToWriteFile(url: url)
                 }
             }
         }
         // Accoording to openslide comments, "NewSubfileType 1 for the label associated image, 9 for the macro associated image"
-        guard
-            writeImageDirectory(
-                tiff,
-                jpeg: fetchLabelJPEGImage(),
-                name: "Aperio\nlabel",
-                subfileType: UInt32(FILETYPE_REDUCEDIMAGE)
-            ) == 1
-                && writeImageDirectory(
+        if let label = await fetchLabelJPEGImageAsync() {
+            guard
+                writeImageDirectory(
                     tiff,
-                    jpeg: fetchMacroJPEGImage(),
+                    jpeg: label,
+                    name: "Aperio\nlabel",
+                    subfileType: UInt32(FILETYPE_REDUCEDIMAGE)
+                ) == 1
+            else {
+                throw SlideExportError.failedToWriteFile(url: url)
+            }
+        }
+        if let macro = await fetchMacroJPEGImageAsync() {
+            guard
+                writeImageDirectory(
+                    tiff,
+                    jpeg: macro,
                     name: "Aperio\nmacro",
                     subfileType: UInt32(9)
                 ) == 1
-        else {
-            throw SlideExportError.failedToWriteFile(url: url)
+            else {
+                throw SlideExportError.failedToWriteFile(url: url)
+            }
         }
     }
 

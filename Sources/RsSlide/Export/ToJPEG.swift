@@ -2,7 +2,7 @@ import Foundation
 import LibJPEGTurbo
 
 extension Slide {
-    func crop(rect: CGRect, toJPEG url: URL) throws {
+    func crop(rect: CGRect, toJPEG url: URL) async throws {
         guard rect.width < CGFloat(UInt16.max) && rect.height < CGFloat(UInt16.max) else {
             throw SlideExportError.imageTooLarge(width: Int(rect.width), height: Int(rect.height))
         }
@@ -13,7 +13,7 @@ extension Slide {
         let rowMax = Int(floor(rect.maxY / CGFloat(tileTrait.size.h)))
         let tileFrom = TileCoordinate(layer: 0, row: rowMin, col: colMin)
         let tileTo = TileCoordinate(layer: 0, row: rowMax, col: colMax)
-        guard let pxdata = fetchPixelData(from: tileFrom, to: tileTo) else {
+        guard let pxdata = await fetchPixelDataAsync(from: tileFrom, to: tileTo) else {
             throw SlideExportError.insufficientMemoryForPixelData
         }
 
@@ -25,7 +25,9 @@ extension Slide {
             let tj = tj3Init(Int32(TJINIT_COMPRESS.rawValue))
             defer { tj3Destroy(tj) }
             tj3Set(tj, Int32(TJPARAM_QUALITY.rawValue), Int32(85))
-            tj3Set(tj, Int32(TJPARAM_SUBSAMP.rawValue), TJSAMP_420.rawValue)
+            // 灰度像素格式只接受 TJSAMP_GRAY, 其余子采样会被 libjpeg-turbo 拒绝
+            let subsamp = tileTrait.tjPF == TJPF_GRAY ? TJSAMP_GRAY : TJSAMP_420
+            tj3Set(tj, Int32(TJPARAM_SUBSAMP.rawValue), subsamp.rawValue)
             tj3Set(tj, Int32(TJPARAM_XDENSITY.rawValue), Int32(300))
             tj3Set(tj, Int32(TJPARAM_YDENSITY.rawValue), Int32(300))
             tj3Set(tj, Int32(TJPARAM_DENSITYUNITS.rawValue), Int32(1))  // 1=inch

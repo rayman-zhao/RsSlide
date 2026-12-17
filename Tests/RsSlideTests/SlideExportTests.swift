@@ -17,7 +17,7 @@ struct ExportTests {
     }
 
     @Test
-    func exportJPEG() throws {
+    func exportJPEG() async throws {
         let fn = "MDSX/slide.mdsx"
 
         guard case .slide(let builder) = URL(filePath: fn, relativeTo: BASE).slideKind else {
@@ -38,7 +38,7 @@ struct ExportTests {
         let rect = CGRect(x: left, y: top, width: width, height: height)
 
         let st = Date()
-        try s.crop(rect: rect, to: url)
+        try await s.crop(rect: rect, to: url)
         let et = Date()
         print("Cropped in \(et.timeIntervalSince(st)) seconds")
 
@@ -51,7 +51,7 @@ struct ExportTests {
     }
 
     @Test
-    func exportTIFF() throws {
+    func exportTIFF() async throws {
         let fn = "KFB/1021754 (2).tif"
 
         guard case .slide(let builder) = URL(filePath: fn, relativeTo: BASE).slideKind else {
@@ -72,7 +72,7 @@ struct ExportTests {
         let rect = CGRect(x: left, y: top, width: width, height: height)
 
         let st = Date()
-        try s.crop(rect: rect, to: url)
+        try await s.crop(rect: rect, to: url)
         let et = Date()
         print("Cropped in \(et.timeIntervalSince(st)) seconds")
 
@@ -111,7 +111,7 @@ struct ExportTests {
         print("Converting to \(url.filePath)")
 
         let st = Date()
-        try s.convert(to: url)
+        try await s.convert(to: url)
         let et = Date()
         print("Converted in \(et.timeIntervalSince(st)) seconds")
 
